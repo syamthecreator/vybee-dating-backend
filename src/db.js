@@ -26,6 +26,7 @@ export function createDatabase(dbPath = './data/videocall.sqlite') {
       id TEXT PRIMARY KEY,
       caller_id TEXT NOT NULL,
       callee_id TEXT NOT NULL,
+      call_type TEXT NOT NULL DEFAULT 'video',
       status TEXT NOT NULL,
       started_at TEXT NOT NULL,
       answered_at TEXT,
@@ -37,6 +38,11 @@ export function createDatabase(dbPath = './data/videocall.sqlite') {
     CREATE INDEX IF NOT EXISTS idx_call_logs_caller ON call_logs(caller_id, started_at DESC);
     CREATE INDEX IF NOT EXISTS idx_call_logs_callee ON call_logs(callee_id, started_at DESC);
   `);
+
+  const callLogColumns = db.prepare('PRAGMA table_info(call_logs)').all();
+  if (!callLogColumns.some((col) => col.name === 'call_type')) {
+    db.exec("ALTER TABLE call_logs ADD COLUMN call_type TEXT NOT NULL DEFAULT 'video'");
+  }
 
   return {
     raw: db,
@@ -74,12 +80,12 @@ export function createDatabase(dbPath = './data/videocall.sqlite') {
       db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now, userId);
     },
 
-    createCallLog({ id, callerId, calleeId, status = 'ringing' }) {
+    createCallLog({ id, callerId, calleeId, callType = 'video', status = 'ringing' }) {
       const now = new Date().toISOString();
       db.prepare(`
-        INSERT INTO call_logs (id, caller_id, callee_id, status, started_at)
-        VALUES (?, ?, ?, ?, ?)
-      `).run(id, callerId, calleeId, status, now);
+        INSERT INTO call_logs (id, caller_id, callee_id, call_type, status, started_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(id, callerId, calleeId, callType, status, now);
     },
 
     markCallAnswered(id) {
@@ -99,6 +105,7 @@ export function createDatabase(dbPath = './data/videocall.sqlite') {
             c.id,
             c.caller_id,
             c.callee_id,
+            c.call_type,
             c.status,
             c.started_at,
             c.answered_at,

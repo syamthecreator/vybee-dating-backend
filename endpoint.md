@@ -161,6 +161,7 @@ Returns up to the 50 most recent calls involving the authenticated user.
       "id": "call-uuid",
       "caller_id": "caller-uuid",
       "callee_id": "callee-uuid",
+      "call_type": "video",
       "status": "ended",
       "started_at": "2026-12-06T14:36:00.000Z",
       "answered_at": "2026-12-06T14:36:03.000Z",
@@ -173,6 +174,7 @@ Returns up to the 50 most recent calls involving the authenticated user.
   ]
 }
 ```
+  - Possible `call_type` values: `video`, `audio`.
   - Possible `status` values: `ringing`, `active`, `ended`, `rejected`, `cancelled`, `missed`.
 
 ---
@@ -237,13 +239,15 @@ Emitted when a user connects, disconnects, starts a call, or ends a call.
 #### 1. `call:initiate` (Caller → Server, with Ack)
 - **Emit payload:**
 ```json
-{ "calleeId": "target-user-uuid" }
+{ "calleeId": "target-user-uuid", "callType": "audio" }
 ```
+  - `callType`: optional, `"video"` or `"audio"` (defaults to `"video"`).
 - **Ack (success):**
 ```json
 {
   "ok": true,
   "callId": "call-uuid",
+  "callType": "audio",
   "iceServers": [...]
 }
 ```
@@ -258,6 +262,7 @@ Emitted when a user connects, disconnects, starts a call, or ends a call.
 ```json
 {
   "callId": "call-uuid",
+  "callType": "audio",
   "caller": {
     "id": "caller-uuid",
     "username": "alice",
@@ -269,10 +274,10 @@ Emitted when a user connects, disconnects, starts a call, or ends a call.
 
 #### 3. `call:accept` (Callee → Server, with Ack)
 - **Emit payload:** `{ "callId": "call-uuid" }`
-- **Ack:** `{ "ok": true, "callId": "call-uuid" }`
+- **Ack:** `{ "ok": true, "callId": "call-uuid", "callType": "audio" }`
 - **Side effect:** Server emits `call:accepted` to caller:
 ```json
-{ "callId": "call-uuid", "calleeId": "callee-uuid" }
+{ "callId": "call-uuid", "calleeId": "callee-uuid", "callType": "audio" }
 ```
 
 #### 4. `call:reject` (Callee → Server, with Ack)
@@ -302,8 +307,8 @@ Emitted when a user connects, disconnects, starts a call, or ends a call.
 
 #### 7. `call:missed` (Server → Caller & Callee)
 Emitted when a ringing call times out.
-- To caller: `{ "callId": "call-uuid", "calleeId": "callee-uuid" }`
-- To callee: `{ "callId": "call-uuid", "callerId": "caller-uuid" }`
+- To caller: `{ "callId": "call-uuid", "calleeId": "callee-uuid", "callType": "video" }`
+- To callee: `{ "callId": "call-uuid", "callerId": "caller-uuid", "callType": "video" }`
 
 ---
 
@@ -328,7 +333,7 @@ Emitted when a ringing call times out.
 1. **Authenticate:** Call `POST /api/auth/register` or `POST /api/auth/login` to get `{ token, user }`.
 2. **Connect Socket:** Connect to Socket.IO with `auth: { token }`.
 3. **Load Contacts & History:** Fetch `GET /api/users` and `GET /api/calls` with `Authorization: Bearer <token>`.
-4. **Start Call:** Emit `call:initiate` with `{ calleeId }`; use returned `iceServers` to create `RTCPeerConnection`.
+4. **Start Call:** Emit `call:initiate` with `{ calleeId, callType }` (`callType`: `"audio"` or `"video"`, defaults to `"video"`); use returned `iceServers` to create `RTCPeerConnection` (request audio-only media for `"audio"` calls, audio+video for `"video"` calls).
 5. **Answer Call:** On `call:incoming`, prompt user and emit `call:accept` (or `call:reject`).
 6. **Negotiate WebRTC:** Exchange `webrtc:offer`, `webrtc:answer`, and `webrtc:ice-candidate` for the active `callId`.
 7. **Hang Up:** Emit `call:end` with `{ callId }` and close the `RTCPeerConnection`.

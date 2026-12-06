@@ -74,10 +74,12 @@ test('auth, users list, and full WhatsApp-style call lifecycle', async () => {
       aliceSocket.emit('call:initiate', { calleeId: bobReg.body.user.id }, resolve);
     });
     assert.equal(initiateAck.ok, true);
+    assert.equal(initiateAck.callType, 'video');
     assert.ok(initiateAck.callId);
 
     const incoming = await incomingPromise;
     assert.equal(incoming.callId, initiateAck.callId);
+    assert.equal(incoming.callType, 'video');
     assert.equal(incoming.caller.username, 'alice');
 
     // Bob accepts call
@@ -124,6 +126,7 @@ test('auth, users list, and full WhatsApp-style call lifecycle', async () => {
     const callsJson = await callsRes.json();
     assert.equal(callsJson.calls.length, 1);
     assert.equal(callsJson.calls[0].status, 'ended');
+    assert.equal(callsJson.calls[0].call_type, 'video');
 
     aliceSocket.disconnect();
     bobSocket.disconnect();
@@ -183,6 +186,66 @@ test('root info, 404 JSON, and invalid JSON handling', async () => {
     assert.equal(badJsonRes.status, 400);
     const badJson = await badJsonRes.json();
     assert.equal(badJson.error, 'Invalid JSON body');
+  } finally {
+    await instance.close();
+  }
+});
+
+test('audio call initiation, acceptance, history, and callType validation', async () => {
+  const { instance, baseUrl } = await startTestServer();
+
+  try {
+    const aliceReg = await registerUser(baseUrl, 'alice3', 'Alice Three');
+    const bobReg = await registerUser(baseUrl, 'bob3', 'Bob Three');
+    const aliceSocket = await connectSocket(baseUrl, aliceReg.body.token);
+    const bobSocket = await connectSocket(baseUrl, bobReg.body.token);
+
+    // Invalid callType is rejected
+    const invalidAck = await new Promise((resolve) => {
+      aliceSocket.emit('call:initiate', { calleeId: bobReg.body.user.id, callType: 'screen' }, resolve);
+    });
+    assert.equal(invalidAck.ok, false);
+
+    // Audio call succeeds
+    const incomingPromise = new Promise((resolve) => {
+      bobSocket.once('call:incoming', resolve);
+    });
+    const initiateAck = await new Promise((resolve) => {
+      aliceSocket.emit('call:initiate', { calleeId: bobReg.body.user.id, callType: 'audio' }, resolve);
+    });
+    assert.equal(initiateAck.ok, true);
+    assert.equal(initiateAck.callType, 'audio');
+
+    const incoming = await incomingPromise;
+    assert.equal(incoming.callType, 'audio');
+
+    const acceptedPromise = new Promise((resolve) => {
+      aliceSocket.once('call:accepted', resolve);
+    });
+    const acceptAck = await new Promise((resolve) => {
+      bobSocket.emit('call:accept', { callId: incoming.callId }, resolve);
+    });
+    assert.equal(acceptAck.ok, true);
+    assert.equal(acceptAck.callType, 'audio');
+
+    const accepted = await acceptedPromise;
+    assert.equal(accepted.callType, 'audio');
+
+    const endAck = await new Promise((resolve) => {
+      aliceSocket.emit('call:end', { callId: incoming.callId }, resolve);
+    });
+    assert.equal(endAck.ok, true);
+
+    const callsRes = await fetch(`${baseUrl}/api/calls`, {
+      headers: { Authorization: `Bearer ${aliceReg.body.token}` },
+    });
+    const callsJson = await callsRes.json();
+    assert.equal(callsJson.calls.length, 1);
+    assert.equal(callsJson.calls[0].call_type, 'audio');
+    assert.equal(callsJson.calls[0].status, 'ended');
+
+    aliceSocket.disconnect();
+    bobSocket.disconnect();
   } finally {
     await instance.close();
   }

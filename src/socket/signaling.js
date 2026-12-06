@@ -1,6 +1,8 @@
 import { v4 as uuidv4 } from 'uuid';
 import { verifyToken } from '../auth.js';
 
+const VALID_CALL_TYPES = new Set(['audio', 'video']);
+
 export function attachSignaling({ io, config, db }) {
   // userId -> Set<socketId>
   const userSockets = new Map();
@@ -89,6 +91,10 @@ export function attachSignaling({ io, config, db }) {
 
     socket.on('call:initiate', (data, ack) => {
       const calleeId = data?.calleeId;
+      const callType = data?.callType ?? 'video';
+      if (!VALID_CALL_TYPES.has(callType)) {
+        return ack?.({ ok: false, error: 'Invalid callType (must be "audio" or "video")' });
+      }
       if (!calleeId || calleeId === user.id) {
         return ack?.({ ok: false, error: 'Invalid callee' });
       }
@@ -115,6 +121,7 @@ export function attachSignaling({ io, config, db }) {
         id: callId,
         callerId: user.id,
         calleeId,
+        callType,
         status: 'ringing',
       });
 
@@ -123,14 +130,15 @@ export function attachSignaling({ io, config, db }) {
         if (!active || active.state !== 'ringing') return;
         db.markCallEnded(callId, 'missed');
         cleanupCall(callId);
-        emitToUser(user.id, 'call:missed', { callId, calleeId });
-        emitToUser(calleeId, 'call:missed', { callId, callerId: user.id });
+        emitToUser(user.id, 'call:missed', { callId, calleeId, callType: active.callType });
+        emitToUser(calleeId, 'call:missed', { callId, callerId: user.id, callType: active.callType });
       }, config.callRingTimeoutMs);
 
       activeCalls.set(callId, {
         callId,
         callerId: user.id,
         calleeId,
+        callType,
         state: 'ringing',
         timer,
       });
@@ -141,6 +149,7 @@ export function attachSignaling({ io, config, db }) {
 
       emitToUser(calleeId, 'call:incoming', {
         callId,
+        callType,
         caller: {
           id: user.id,
           username: user.username,
@@ -152,6 +161,7 @@ export function attachSignaling({ io, config, db }) {
       return ack?.({
         ok: true,
         callId,
+        callType,
         iceServers: config.iceServers,
       });
     });
@@ -173,9 +183,10 @@ export function attachSignaling({ io, config, db }) {
       emitToUser(call.callerId, 'call:accepted', {
         callId,
         calleeId: user.id,
+        callType: call.callType,
       });
 
-      return ack?.({ ok: true, callId });
+      return ack?.({ ok: true, callId, callType: call.callType });
     });
 
     socket.on('call:reject', (data, ack) => {
