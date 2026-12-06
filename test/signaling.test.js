@@ -159,3 +159,31 @@ test('ring timeout marks call as missed', async () => {
     await instance.close();
   }
 });
+
+test('root info, 404 JSON, and invalid JSON handling', async () => {
+  const { instance, baseUrl } = await startTestServer();
+
+  try {
+    const rootRes = await fetch(`${baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+    const rootJson = await rootRes.json();
+    assert.equal(rootJson.status, 'ok');
+    assert.equal(rootJson.health, '/api/health');
+
+    const notFoundRes = await fetch(`${baseUrl}/api/does-not-exist`);
+    assert.equal(notFoundRes.status, 404);
+    const notFoundJson = await notFoundRes.json();
+    assert.equal(notFoundJson.error, 'Endpoint not found');
+
+    const badJsonRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid-json',
+    });
+    assert.equal(badJsonRes.status, 400);
+    const badJson = await badJsonRes.json();
+    assert.equal(badJson.error, 'Invalid JSON body');
+  } finally {
+    await instance.close();
+  }
+});
